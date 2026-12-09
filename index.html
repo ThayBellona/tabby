@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabby – Extrator de Tabelas BI</title>
+<meta name="description" content="Extensão gratuita para baixar tabelas, matrizes e cartões do Power BI e de outros sites em Excel, CSV ou JSON, com vírgula e % certos. 100% local.">
+<link rel="icon" href="img/icon-128.png">
+<style>
+  :root { --bg: #fff8f2; --ink: #302b3f; --muted: #6f6984; --accent: #f5913e; --strong: #c2590a; --blue: #5a8dee; --card: #fff; --line: #f3e3d6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 17px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink);
+    background: radial-gradient(circle at 0 0, #ffe3c9 0, transparent 35%), radial-gradient(circle at 100% 30%, #e3ecff 0, transparent 30%), var(--bg); }
+  a { color: var(--strong); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
+  header.top { display: flex; align-items: center; gap: 12px; padding: 20px 0; }
+  header.top img { width: 40px; height: 40px; }
+  header.top b { font-size: 20px; color: var(--strong); }
+  header.top nav { margin-left: auto; display: flex; gap: 20px; font-size: 15px; }
+  header.top nav a { color: var(--muted); text-decoration: none; }
+  .hero { display: grid; grid-template-columns: 1fr 1.2fr; gap: 40px; align-items: center; padding: 40px 0 60px; }
+  .hero h1 { font-size: 52px; line-height: 1.05; margin: 0; letter-spacing: -.03em; }
+  .hero h1 span { color: var(--strong); }
+  .hero .tag { color: var(--blue); font-weight: 600; font-size: 20px; margin: 12px 0 0; }
+  .hero p { color: var(--muted); font-size: 18px; }
+  .cta { display: inline-flex; align-items: center; gap: 10px; background: var(--strong); color: #fff; text-decoration: none; font-weight: 700;
+    padding: 14px 22px; border-radius: 14px; box-shadow: 0 8px 22px rgb(194 89 10 / .28); }
+  .cta.soon { background: #fff; color: var(--muted); box-shadow: none; border: 2px dashed var(--line); cursor: default; }
+  .note { font-size: 14px; color: var(--muted); margin-top: 12px; }
+  .shot { width: 100%; border-radius: 16px; box-shadow: 0 20px 50px rgb(48 43 63 / .18); display: block; }
+  h2 { font-size: 32px; letter-spacing: -.02em; margin: 0 0 20px; }
+  section { padding: 40px 0; }
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .feat { background: var(--card); border-radius: 16px; padding: 18px 20px; box-shadow: 0 2px 10px rgb(48 43 63 / .06); }
+  .feat h3 { margin: 0 0 6px; font-size: 18px; }
+  .feat p { margin: 0; color: var(--muted); font-size: 15.5px; }
+  .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  .gallery img { width: 100%; border-radius: 14px; box-shadow: 0 10px 30px rgb(48 43 63 / .12); }
+  .gallery img:first-child { grid-column: 1 / -1; }
+  .steps { counter-reset: s; list-style: none; padding: 0; display: grid; gap: 12px; }
+  .steps li { counter-increment: s; background: var(--card); border-radius: 14px; padding: 14px 18px 14px 62px; position: relative; box-shadow: 0 2px 10px rgb(48 43 63 / .06); }
+  .steps li::before { content: counter(s); position: absolute; left: 18px; top: 13px; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; display: grid; place-items: center; }
+  .donate { display: grid; grid-template-columns: 200px 1fr; gap: 28px; align-items: center; background: var(--card); border-radius: 20px; padding: 26px; box-shadow: 0 2px 14px rgb(48 43 63 / .08); }
+  .donate img { width: 200px; height: 200px; }
+  .donate code { background: #fbefe5; padding: 3px 8px; border-radius: 6px; font-size: 14px; word-break: break-all; }
+  .donate button { font: inherit; font-weight: 600; border: 0; border-radius: 12px; padding: 10px 16px; background: var(--strong); color: #fff; cursor: pointer; margin-top: 8px; }
+  footer { padding: 40px 0 60px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); margin-top: 30px; }
+  @media (max-width: 820px) {
+    .hero { grid-template-columns: 1fr; } .hero h1 { font-size: 40px; }
+    .features, .gallery { grid-template-columns: 1fr; } .donate { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+    header.top nav { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <img src="img/icon-128.png" alt="">
+    <b>Tabby</b>
+    <nav><a href="#recursos">Recursos</a><a href="#como">Como usar</a><a href="#apoie">Apoie</a><a href="privacidade.html">Privacidade</a></nav>
+  </header>
+
+  <div class="hero">
+    <div>
+      <h1>Tabelas do Power BI no Excel, <span>em um clique</span></h1>
+      <p class="tag">suas tabelas, sem drama</p>
+      <p>Extensão gratuita para Chrome, Edge e Opera que baixa tabelas, matrizes e cartões do Power BI e de outros sites em Excel, CSV ou JSON, com vírgula, % e R$ certinhos.</p>
+      <a id="storeLink" class="cta soon" href="#">Em breve na Chrome Web Store</a>
+      <p class="note">Grátis · sem cadastro · nenhum dado sai do seu computador</p>
+    </div>
+    <img class="shot" src="img/screenshot-1.png" alt="O painel do Tabby ao lado de um relatório com as tabelas prontas para baixar">
+  </div>
+
+  <section id="recursos">
+    <h2>O que o Tabby faz</h2>
+    <div class="features">
+      <div class="feat"><h3>Acha as tabelas sozinho</h3><p>Abriu o relatório, as tabelas, matrizes e cartões aparecem no painel com uma prévia.</p></div>
+      <div class="feat"><h3>Números de verdade</h3><p>No Excel os números chegam como números: dá para somar, filtrar e fazer gráfico na hora.</p></div>
+      <div class="feat"><h3>Tabelas grandes</h3><p>"Carregar o resto" busca todas as linhas, mesmo quando o relatório só mostrou parte.</p></div>
+      <div class="feat"><h3>Onde está?</h3><p>Um clique destaca no relatório qual visual é aquela tabela. Sem adivinhação.</p></div>
+      <div class="feat"><h3>Fora do Power BI também</h3><p>"Ler tabelas da tela" pega tabelas e grades de qualquer site.</p></div>
+      <div class="feat"><h3>Do seu jeito</h3><p>Tema claro ou escuro, 5 paletas pastel e 6 idiomas.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="gallery">
+      <img src="img/screenshot-4.png" alt="Planilha com os números exportados e a soma no rodapé">
+      <img src="img/screenshot-2.png" alt="Botão Onde está? destacando a tabela no relatório">
+      <img src="img/screenshot-5.png" alt="Painel em três paletas de cores e idiomas diferentes">
+    </div>
+  </section>
+
+  <section id="como">
+    <h2>Como usar</h2>
+    <ol class="steps">
+      <li>Instale o Tabby pela Chrome Web Store (funciona também no Edge e no Opera).</li>
+      <li>Abra o relatório do Power BI e clique no gatinho na barra do navegador.</li>
+      <li>Escolha a tabela e clique em <b>Excel</b>, <b>CSV</b> ou <b>Copiar</b>. Pronto.</li>
+    </ol>
+    <p class="note">Abriu o painel depois do relatório? Clique em <b>Atualizar</b> (a setinha no topo do painel).</p>
+  </section>
+
+  <section id="apoie">
+    <h2>Apoie o projeto</h2>
+    <div class="donate">
+      <img src="img/pix-qr.png" alt="QR Code do Pix para doação">
+      <div>
+        <p>O Tabby é gratuito e continua sendo. Se ele te poupou tempo, você pode ajudar com um Pix de qualquer valor. Obrigado!</p>
+        <p>Antes de confirmar, veja se o app do banco mostra o recebedor <b>THAY GUIMARAES BELLONA</b>.</p>
+        <p>Chave aleatória: <code>11c9ecd8-6b6c-4900-9116-3e60bebbdffa</code></p>
+        <button id="copyPix" type="button">Copiar Pix copia e cola</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p><a href="privacidade.html">Política de privacidade</a> · Contato: <a href="mailto:thaybellona@gmail.com">thaybellona@gmail.com</a></p>
+    <p>Power BI é marca registrada da Microsoft Corporation. O Tabby é independente e não é afiliado à Microsoft.</p>
+  </footer>
+</div>
+<script>
+  // Quando a extensão for aprovada, cole aqui o link da Chrome Web Store.
+  const STORE_URL = '';
+  if (STORE_URL) {
+    const a = document.getElementById('storeLink');
+    a.href = STORE_URL; a.textContent = 'Instalar grátis no Chrome'; a.classList.remove('soon');
+  }
+  const PIX = '00020126650014br.gov.bcb.pix013611c9ecd8-6b6c-4900-9116-3e60bebbdffa0203Pix5204000053039865802BR5922THAY_GUIMARAES_BELLONA6010RIO_BRANCO62290525Ax046dz0SWStWp2FgColaOp1n6304A232';
+  document.getElementById('copyPix').addEventListener('click', async (e) => {
+    try { await navigator.clipboard.writeText(PIX); e.target.textContent = 'Copiado!'; setTimeout(() => { e.target.textContent = 'Copiar Pix copia e cola'; }, 2500); } catch {}
+  });
+</script>
+</body>
+</html>

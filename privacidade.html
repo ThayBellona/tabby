@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Política de Privacidade — Tabby (Extrator de Tabelas BI)</title>
+<style>
+  body { font: 16px/1.6 "Segoe UI", system-ui, sans-serif; color: #1f2328; max-width: 720px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 26px; line-height: 1.25; }
+  h2 { font-size: 18px; margin-top: 32px; }
+  .muted { color: #667085; }
+  li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<h1>Política de Privacidade<br><span class="muted" style="font-size:18px;font-weight:400">Tabby – Extrator de Tabelas BI</span></h1>
+<p class="muted">Última atualização: 8 de dezembro de 2026</p>
+
+<p>O Tabby – Extrator de Tabelas BI ("a extensão") é uma extensão de navegador que permite baixar,
+no seu próprio computador, os dados dos visuais de relatórios Power BI que você já está vendo no navegador.
+Esta política explica quais dados a extensão acessa e o que faz com eles.</p>
+
+<h2>Resumo</h2>
+<ul>
+  <li><strong>Nenhum dado sai do seu computador.</strong> A extensão não envia informações para nenhum servidor, nosso ou de terceiros.</li>
+  <li>Não coletamos dados pessoais, não usamos cookies de rastreamento, não temos análise de uso (analytics) e não vendemos nem compartilhamos dados.</li>
+</ul>
+
+<h2>Quais dados a extensão acessa</h2>
+<ul>
+  <li><strong>Dados dos relatórios Power BI abertos no navegador.</strong> Quando uma página carrega um relatório Power BI,
+    a extensão lê as respostas que o próprio Power BI recebe (consultas <code>querydata</code> e o esquema do modelo),
+    para montar as tabelas mostradas no painel. Ela só lê dados que você já tem permissão para ver.</li>
+  <li><strong>Conteúdo da página, quando você pede.</strong> Os botões "Ler tabelas da tela", "Usar API do relatório" e
+    "Onde está?" leem ou destacam tabelas da página atual somente quando você clica neles.</li>
+  <li><strong>Credenciais de acesso.</strong> Para o botão "Carregar o resto", a extensão reutiliza, apenas na memória da
+    própria página, o cabeçalho de autenticação que o Power BI já usa. Esse cabeçalho <strong>nunca é gravado</strong>
+    nem enviado para outro lugar além do próprio servidor do Power BI, exatamente como o relatório faria sozinho.</li>
+</ul>
+
+<h2>Onde os dados ficam e por quanto tempo</h2>
+<ul>
+  <li>As tabelas capturadas ficam guardadas localmente no navegador (IndexedDB da extensão), separadas por aba.</li>
+  <li>Elas são apagadas automaticamente quando você fecha a aba ou navega para outra página, e também quando você clica em "Limpar".</li>
+  <li>As preferências da extensão (por exemplo, "Números" ou "Texto", tema, cores, idioma, separador do CSV e os tipos de coluna escolhidos) ficam salvas localmente no navegador.</li>
+  <li>Os arquivos que você baixa (Excel, CSV, JSON, HTML) são salvos na sua pasta de downloads e passam a ser de sua responsabilidade.</li>
+</ul>
+
+<h2>Permissões usadas</h2>
+<ul>
+  <li><strong>Acesso aos sites:</strong> necessário porque relatórios Power BI podem estar incorporados em qualquer site.</li>
+  <li><strong>downloads:</strong> salvar os arquivos exportados.</li>
+  <li><strong>scripting:</strong> ler ou destacar tabelas na página quando você clica nos botões correspondentes.</li>
+  <li><strong>storage:</strong> guardar suas preferências e as tabelas capturadas, localmente.</li>
+  <li><strong>sidePanel:</strong> mostrar o painel lateral da extensão.</li>
+</ul>
+
+<h2>Responsabilidade pelo uso</h2>
+<p>A extensão só acessa dados que você já pode ver no navegador. Siga as regras da sua organização sobre exportação
+e compartilhamento de dados. Se a exportação estiver desativada pela sua organização, confirme com ela antes de usar.</p>
+
+<h2>Doações</h2>
+<p>A extensão é gratuita. A tela "Sobre" mostra uma chave Pix e um QR Code para doações voluntárias. A extensão não
+processa pagamentos nem recebe dados bancários: o Pix é feito inteiramente no aplicativo do seu banco.</p>
+
+<h2>Marcas</h2>
+<p>Power BI é marca registrada da Microsoft Corporation. Esta extensão é independente e não é afiliada, patrocinada
+ou endossada pela Microsoft.</p>
+
+<h2>Alterações</h2>
+<p>Se esta política mudar, a nova versão será publicada nesta página, com a data de atualização acima.</p>
+
+<h2>Contato</h2>
+<p>Dúvidas sobre privacidade: <a href="mailto:thaybellona@gmail.com"><strong>thaybellona@gmail.com</strong></a></p>
+<p><a href="./">← Voltar para a página do Tabby</a></p>
+</body>
+</html>
