@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tabby – Baixar tabela</title>
+<link rel="icon" href="img/icon-128.png">
+<style>
+  :root { --accent: #e8833a; --strong: #c5631d; --ink: #2b2933; --muted: #6b6878; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #fbf6f1; color: var(--ink);
+         font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { width: min(520px, 92vw); background: #fff; border-radius: 18px; padding: 32px 28px; text-align: center;
+         box-shadow: 0 10px 40px rgba(80, 40, 10, .12); }
+  img { width: 72px; height: 72px; }
+  h1 { font-size: 22px; margin: 8px 0 4px; color: var(--strong); }
+  p { margin: 8px 0; color: var(--muted); }
+  .big { font-size: 18px; color: var(--ink); }
+  .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 10px 22px; cursor: pointer;
+           background: var(--accent); color: #fff; }
+  button.alt { background: #fff4ec; color: var(--strong); border: 1px solid var(--accent); }
+  textarea { width: 100%; height: 90px; margin-top: 14px; border: 2px dashed var(--accent); border-radius: 12px;
+             padding: 12px; font: inherit; resize: none; text-align: center; }
+  .err { color: #a3261b; }
+  small { display: block; margin-top: 18px; color: var(--muted); font-size: 12px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <img src="img/icon-128.png" alt="">
+  <h1>Tabby</h1>
+  <p class="big" id="msg">Preparando a sua tabela…</p>
+  <p id="detail"></p>
+  <textarea id="paste" placeholder="Clique aqui e aperte Ctrl+V" hidden></textarea>
+  <div class="btns" id="btns" hidden>
+    <button id="bXlsx">Baixar Excel</button>
+    <button id="bCsv" class="alt">Baixar CSV</button>
+  </div>
+  <small>O arquivo é montado aqui no seu navegador. Os dados não são enviados para nenhum servidor.</small>
+</main>
+<script type="module">
+import { toXLSX, toCSV, coerce } from './lib/export.js';
+import { prepareTable, setLocale, decimalCommaLocale } from './lib/format.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const kind = params.get('f') === 'csv' ? 'csv' : 'xlsx';
+let entry = null;
+
+function say(text, detail = '', error = false) {
+  $('msg').textContent = text;
+  $('msg').classList.toggle('err', error);
+  $('detail').textContent = detail;
+}
+
+async function decode(payload) {
+  const z = payload[0];
+  const b64 = payload.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
+  let bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  if (z === '1') {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  const o = JSON.parse(new TextDecoder().decode(bytes));
+  if (o.l) setLocale(o.l);
+  return { title: o.t || 'Tabela', source: 'rede', columns: o.c, rows: o.r };
+}
+
+// Texto colado do botão Copiar (tabela separada por tabulação) também serve.
+function fromTsv(text) {
+  const lines = text.replace(/\r/g, '').split('\n').filter((l) => l.length);
+  if (lines.length < 2) return null;
+  const head = lines[0].split('\t');
+  const rows = lines.slice(1).map((l) => l.split('\t').map((v) => {
+    const t = v.trim();
+    if (/^-?\d{1,3}(\.\d{3})*(,\d+)?$|^-?\d+(,\d+)?$/.test(t)) return coerce(t.replace(/\./g, '').replace(',', '.'));
+    return t;
+  }));
+  return { title: 'Tabela', source: 'rede', columns: head.map((name) => ({ name })), rows };
+}
+
+async function fromText(text) {
+  text = (text || '').trim();
+  if (text.startsWith('TABBY1:')) return decode(text.slice(7));
+  return fromTsv(text);
+}
+
+function fileName(ext) {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const base = (entry.title || 'tabela').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'tabela';
+  return `${base}_${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}h${p(d.getMinutes())}.${ext}`;
+}
+
+function save(k) {
+  let blob;
+  if (k === 'xlsx') {
+    blob = new Blob([toXLSX([prepareTable(entry, { mode: 'numbers', excel: true })])],
+      { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  } else {
+    const sep = decimalCommaLocale() ? ';' : ',';
+    blob = new Blob([toCSV(prepareTable(entry, { mode: 'numbers' }), { sep })], { type: 'text/csv;charset=utf-8' });
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName(k);
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+
+function ready() {
+  $('paste').hidden = true;
+  $('btns').hidden = false;
+  const n = entry.rows.length.toLocaleString('pt-BR');
+  say(`Pronto! Seu arquivo ${kind === 'csv' ? 'CSV' : 'do Excel'} está baixando.`,
+    `${n} linha${entry.rows.length === 1 ? '' : 's'}. Se não baixou, use os botões abaixo.`);
+  save(kind);
+  // Tira os dados do endereço, para não ficarem no histórico do navegador.
+  history.replaceState(null, '', location.pathname + location.search);
+}
+
+function askPaste() {
+  say('Quase lá: aperte Ctrl+V aqui.', 'Os dados da tabela já foram copiados pelo botão do painel.');
+  $('paste').hidden = false;
+  $('paste').focus();
+}
+
+$('paste').addEventListener('paste', async (ev) => {
+  ev.preventDefault();
+  try {
+    entry = await fromText(ev.clipboardData.getData('text'));
+    if (entry) ready(); else say('Não reconheci esses dados.', 'Volte ao painel, clique em Baixar de novo e cole aqui.', true);
+  } catch { say('Não consegui ler esses dados.', 'Volte ao painel e clique em Baixar de novo.', true); }
+});
+$('bXlsx').addEventListener('click', () => entry && save('xlsx'));
+$('bCsv').addEventListener('click', () => entry && save('csv'));
+
+(async () => {
+  const hash = new URLSearchParams(location.hash.slice(1));
+  try {
+    if (hash.get('d')) { entry = await decode(hash.get('d')); return ready(); }
+  } catch { /* tenta a área de transferência */ }
+  try {
+    const text = await navigator.clipboard.readText();
+    entry = await fromText(text);
+    if (entry) return ready();
+  } catch { /* sem permissão: pede para colar */ }
+  if (!hash.has('d') && !hash.has('clip')) {
+    say('Abra esta página pelo botão Baixar do Tabby no painel do Power BI.', 'Ou cole aqui (Ctrl+V) uma tabela copiada.');
+    $('paste').hidden = false;
+    return;
+  }
+  askPaste();
+})();
+</script>
+</body>
+</html>
