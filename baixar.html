@@ -83,7 +83,12 @@ function fromTsv(text) {
   return { title: 'Tabela', source: 'rede', columns: head.map((name) => ({ name })), rows };
 }
 
+const ticket = new URLSearchParams(location.hash.slice(1)).get('c');
 async function fromText(text) {
+  if (ticket) {
+    const prefix = 'TABBY2:' + ticket + ':';
+    return text.startsWith(prefix) ? decode(text.slice(prefix.length)) : null;
+  }
   text = (text || '').trim();
   if (text.startsWith('TABBY1:')) return decode(text.slice(7));
   return fromTsv(text);
@@ -116,10 +121,14 @@ function save(k) {
 function ready() {
   $('paste').hidden = true;
   $('btns').hidden = false;
-  const n = entry.rows.length.toLocaleString('pt-BR');
-  say(`Pronto! Seu arquivo ${kind === 'csv' ? 'CSV' : 'do Excel'} está baixando.`,
-    `${n} linha${entry.rows.length === 1 ? '' : 's'}. Se não baixou, use os botões abaixo.`);
+  say('Download solicitado.', 'Se não baixar, use os botões abaixo.');
   save(kind);
+  if (ticket || /^#(d=|clip$)/.test(location.hash)) {
+    setTimeout(() => {
+      window.close();
+      say('Download solicitado.', 'Se já baixou, pode fechar esta aba. Caso contrário, tente de novo abaixo.');
+    }, 2500);
+  }
   // Tira os dados do endereço, para não ficarem no histórico do navegador.
   history.replaceState(null, '', location.pathname + location.search);
 }
@@ -145,17 +154,17 @@ $('bCsv').addEventListener('click', () => entry && save('csv'));
   try {
     if (hash.get('d')) { entry = await decode(hash.get('d')); return ready(); }
   } catch { /* tenta a área de transferência */ }
-  try {
-    const text = await navigator.clipboard.readText();
-    entry = await fromText(text);
-    if (entry) return ready();
-  } catch { /* sem permissão: pede para colar */ }
-  if (!hash.has('d') && !hash.has('clip')) {
-    say('Abra esta página pelo botão Baixar do Tabby no painel do Power BI.', 'Ou cole aqui (Ctrl+V) uma tabela copiada.');
+  if (!ticket && !hash.has('clip')) {
+    say('Cole a tabela com Ctrl+V.', 'Ou abra pelo botão Baixar do Tabby.');
     $('paste').hidden = false;
     return;
   }
-  askPaste();
+  try {
+    const text = await navigator.clipboard.readText();
+    if (ticket || text.startsWith('TABBY1:')) entry = await fromText(text);
+  } catch { /* permite colar manualmente */ }
+  if (!entry) return askPaste();
+  try { ready(); } catch { say('Não consegui gerar o arquivo.', 'Tente novamente.', true); }
 })();
 </script>
 </body>
