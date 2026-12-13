@@ -5,24 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Tabby – Baixar tabela</title>
-<link rel="icon" href="img/icon-128.png">
+<link rel="icon" href="data:,">
+<script>
+const pendingCopy=(async()=>{
+ if(!/^#(?:c=\d+-\d+|clip)$/.test(location.hash))return '';
+ try{return await navigator.clipboard.readText()}catch{return ''}
+})();
+</script>
 <style>
   :root { --accent: #e8833a; --strong: #c5631d; --ink: #2b2933; --muted: #6b6878; }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #fbf6f1; color: var(--ink);
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f6f7f8; color: var(--ink);
          font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
-  main { width: min(520px, 92vw); background: #fff; border-radius: 18px; padding: 32px 28px; text-align: center;
+  main { width: min(520px, 92vw); background: #fff; border-radius: 6px; padding: 18px 22px; text-align: center;
          box-shadow: 0 10px 40px rgba(80, 40, 10, .12); }
   img { width: 72px; height: 72px; }
   h1 { font-size: 22px; margin: 8px 0 4px; color: var(--strong); }
   p { margin: 8px 0; color: var(--muted); }
   .big { font-size: 18px; color: var(--ink); }
   .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
-  button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 10px 22px; cursor: pointer;
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 4px; padding: 10px 22px; cursor: pointer;
            background: var(--accent); color: #fff; }
   button.alt { background: #fff4ec; color: var(--strong); border: 1px solid var(--accent); }
   textarea { width: 100%; height: 90px; margin-top: 14px; border: 2px dashed var(--accent); border-radius: 12px;
              padding: 12px; font: inherit; resize: none; text-align: center; }
+  main { opacity:0; animation: show .12s .55s forwards } main:focus-within {animation:none;opacity:1} @keyframes show{to{opacity:1}}
   .err { color: #a3261b; }
   small { display: block; margin-top: 18px; color: var(--muted); font-size: 12px; }
   [hidden] { display: none !important; }
@@ -30,8 +37,7 @@
 </head>
 <body>
 <main>
-  <img src="img/icon-128.png" alt="">
-  <h1>Tabby</h1>
+  <h1>Exportação de tabela</h1>
   <p class="big" id="msg">Preparando a sua tabela…</p>
   <p id="detail"></p>
   <textarea id="paste" placeholder="Clique aqui e aperte Ctrl+V" hidden></textarea>
@@ -41,9 +47,795 @@
   </div>
   <small>O arquivo é montado aqui no seu navegador. Os dados não são enviados para nenhum servidor.</small>
 </main>
-<script type="module">
-import { toXLSX, toCSV, coerce } from './lib/export.js';
-import { prepareTable, setLocale, decimalCommaLocale } from './lib/format.js';
+<script>
+"use strict";
+const tr=(key,fallback,...args)=>fallback.replace(/\{(\d)\}/g,(_,n)=>args[n-1]??'');
+const {crc32,zip}=(()=>{
+// ZIP mínimo (método "store", sem compressão) — suficiente para gerar .xlsx.
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** files: [{ name: string, data: string | Uint8Array }] -> Uint8Array */
+function zip(files) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  const DOS_DATE = (1 << 5) | 1; // 1980-01-01
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const data = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true); // UTF-8
+    local.setUint16(8, 0, true);
+    local.setUint16(10, 0, true);
+    local.setUint16(12, DOS_DATE, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true);
+    local.setUint16(26, name.length, true);
+    local.setUint16(28, 0, true);
+    parts.push(new Uint8Array(local.buffer), name, data);
+
+    const cd = new DataView(new ArrayBuffer(46));
+    cd.setUint32(0, 0x02014b50, true);
+    cd.setUint16(4, 20, true);
+    cd.setUint16(6, 20, true);
+    cd.setUint16(8, 0x0800, true);
+    cd.setUint16(10, 0, true);
+    cd.setUint16(12, 0, true);
+    cd.setUint16(14, DOS_DATE, true);
+    cd.setUint32(16, crc, true);
+    cd.setUint32(20, data.length, true);
+    cd.setUint32(24, data.length, true);
+    cd.setUint16(28, name.length, true);
+    cd.setUint32(42, offset, true);
+    central.push(new Uint8Array(cd.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((s, p) => s + p.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true);
+  end.setUint32(16, offset, true);
+  const all = [...parts, ...central, new Uint8Array(end.buffer)];
+  const out = new Uint8Array(all.reduce((s, p) => s + p.length, 0));
+  let pos = 0;
+  for (const p of all) { out.set(p, pos); pos += p.length; }
+  return out;
+}
+
+return {crc32,zip};})();
+const {setLocale,getLocale,decimalCommaLocale,parseFormat,isIsoDate,toDate,formatNumber,formatDate,excelSerial,excelNumFmt,excelIsPercent,parseDisplayColumn,COLUMN_TYPES,columnKey,prepareTable}=(()=>{
+// Formatação de valores no padrão brasileiro e conversão dos formatos do Power BI
+// (strings de formato estilo .NET, ex.: "0.00%", "#,0", "dd/MM/yyyy") para:
+//   - texto igual ao relatório ("90,28%", "1.481", "28/11/2026")
+//   - código de formato do Excel ("0.00%", "#,##0", "dd/mm/yyyy"), para o Excel
+//     mostrar igual ao relatório mantendo o número de verdade por baixo.
+
+const ISO_DATE_RX = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z?)?$/;
+let MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+let WEEKDAYS = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+
+// ---------- idioma (padrão: português do Brasil) ----------
+let LOCALE = 'pt-BR';
+let DATE_PATTERN = 'dd/MM/yyyy';   // texto
+let DATE_XL = 'dd/mm/yyyy';        // Excel
+/** Idioma dos textos gerados (vírgula/ponto decimal, nome dos meses, ordem da data). */
+function setLocale(locale) {
+  try { new Intl.NumberFormat(locale); } catch { return; }
+  LOCALE = locale;
+  const lang = locale.toLowerCase();
+  if (lang === 'en-us' || lang === 'en') { DATE_PATTERN = 'MM/dd/yyyy'; DATE_XL = 'mm/dd/yyyy'; }
+  else if (lang.startsWith('de')) { DATE_PATTERN = 'dd.MM.yyyy'; DATE_XL = 'dd.mm.yyyy'; }
+  else { DATE_PATTERN = 'dd/MM/yyyy'; DATE_XL = 'dd/mm/yyyy'; }
+  const m = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
+  const w = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' });
+  MONTHS = Array.from({ length: 12 }, (_, i) => m.format(Date.UTC(2024, i, 1)));
+  WEEKDAYS = Array.from({ length: 7 }, (_, i) => w.format(Date.UTC(2024, 0, 7 + i)));
+}
+const getLocale = () => LOCALE;
+/** O idioma usa vírgula como separador decimal? */
+const decimalCommaLocale = () => new Intl.NumberFormat(LOCALE).format(1.5).includes(',');
+
+// ---------- leitura do formato ----------
+
+function tokenize(section) {
+  const toks = [];
+  for (let i = 0; i < section.length; i++) {
+    const ch = section[i];
+    if (ch === '"' || ch === "'") {
+      const end = section.indexOf(ch, i + 1);
+      const lit = end === -1 ? section.slice(i + 1) : section.slice(i + 1, end);
+      toks.push({ t: 'lit', v: lit });
+      i = end === -1 ? section.length : end;
+    } else if (ch === '\\') {
+      toks.push({ t: 'lit', v: section[i + 1] || '' });
+      i++;
+    } else if ('0#.,'.includes(ch)) toks.push({ t: 'ph', v: ch });
+    else if (ch === '%') toks.push({ t: 'pct', v: '%' });
+    else toks.push({ t: 'lit', v: ch });
+  }
+  return toks;
+}
+
+function firstSection(fs) {
+  let q = null;
+  for (let i = 0; i < fs.length; i++) {
+    const ch = fs[i];
+    if (q) { if (ch === q) q = null; } else if (ch === '"' || ch === "'") q = ch;
+    else if (ch === '\\') i++;
+    else if (ch === ';') return fs.slice(0, i);
+  }
+  return fs;
+}
+
+const num = (o) => ({ kind: 'number', min: 0, max: 0, thousands: false, percent: false, prefix: '', suffix: '', scale: 1, ...o });
+
+/** Interpreta uma string de formato do Power BI. Retorna null para "geral". */
+function parseFormat(fs) {
+  if (typeof fs !== 'string' || !fs.trim()) return null;
+  const f = fs.trim();
+  const named = {
+    'general number': null, g: null, general: null,
+    percent: num({ min: 2, max: 2, percent: true, suffix: '%' }),
+    fixed: num({ min: 2, max: 2 }),
+    standard: num({ min: 2, max: 2, thousands: true }),
+    currency: num({ min: 2, max: 2, thousands: true, prefix: 'R$ ' }),
+    'short date': { kind: 'date', pattern: DATE_PATTERN },
+    'general date': { kind: 'date', pattern: null },
+    'long date': { kind: 'date', pattern: "dddd, d 'de' MMMM 'de' yyyy" },
+    'short time': { kind: 'date', pattern: 'HH:mm' },
+    'long time': { kind: 'date', pattern: 'HH:mm:ss' },
+    d: { kind: 'date', pattern: DATE_PATTERN },
+  };
+  const low = f.toLowerCase();
+  if (low in named) return named[low];
+  const std = /^([PNFC])(\d{1,2})?$/i.exec(f);
+  if (std) {
+    const d = std[2] != null ? Number(std[2]) : 2;
+    const L = std[1].toUpperCase();
+    if (L === 'P') return num({ min: d, max: d, percent: true, thousands: true, suffix: '%' });
+    if (L === 'N') return num({ min: d, max: d, thousands: true });
+    if (L === 'F') return num({ min: d, max: d });
+    return num({ min: d, max: d, thousands: true, prefix: 'R$ ' });
+  }
+
+  const sec = firstSection(f);
+  const toks = tokenize(sec);
+  const hasDigits = toks.some((t) => t.t === 'ph' && (t.v === '0' || t.v === '#'));
+  const dateLetters = toks.some((t) => t.t === 'lit' && /[dMyHhms]/.test(t.v) && t.v.length === 1);
+  if (!hasDigits && dateLetters) return { kind: 'date', pattern: sec };
+  if (!hasDigits) return null;
+
+  const firstPh = toks.findIndex((t) => t.t === 'ph' && (t.v === '0' || t.v === '#'));
+  let lastPh = -1;
+  toks.forEach((t, i) => { if (t.t === 'ph') lastPh = i; });
+  const text = (arr) => arr.map((t) => t.v).join('');
+  // Para o Excel: texto literal vai entre aspas; só o % "de verdade" (não citado) multiplica por 100.
+  // Literais seguidos viram UM trecho entre aspas ("R$ "), senão o Excel leria "" como aspa escapada.
+  const excelText = (arr) => {
+    let out = '';
+    let lit = '';
+    const flush = () => { if (lit) out += `"${lit.replace(/"/g, '')}"`; lit = ''; };
+    for (const t of arr) {
+      if (t.t === 'pct') { flush(); out += '%'; } else lit += t.v;
+    }
+    flush();
+    return out;
+  };
+  let body = toks.slice(firstPh, lastPh + 1).filter((t) => t.t === 'ph').map((t) => t.v).join('');
+  // Vírgulas no fim do número dividem por mil cada ("#,0,," = milhões).
+  let scale = 1;
+  while (body.endsWith(',')) { scale *= 1000; body = body.slice(0, -1); }
+  const dot = body.indexOf('.');
+  let intPart = dot === -1 ? body : body.slice(0, dot);
+  const decPart = dot === -1 ? '' : body.slice(dot + 1).replace(/,/g, '');
+  while (intPart.endsWith(',')) { scale *= 1000; intPart = intPart.slice(0, -1); }
+  return num({
+    min: (decPart.match(/0/g) || []).length,
+    max: (decPart.match(/[0#]/g) || []).length,
+    thousands: intPart.includes(','),
+    percent: toks.some((t) => t.t === 'pct'),
+    prefix: text(toks.slice(0, firstPh)),
+    suffix: text(toks.slice(lastPh + 1)),
+    xPrefix: excelText(toks.slice(0, firstPh)),
+    xSuffix: excelText(toks.slice(lastPh + 1)),
+    scale,
+  });
+}
+
+// ---------- valores ----------
+
+const isIsoDate = (v) => typeof v === 'string' && ISO_DATE_RX.test(v);
+
+function toDate(v) {
+  if (v instanceof Date) return v;
+  if (isIsoDate(v)) {
+    const d = new Date(v.length === 10 ? `${v}T00:00:00Z` : v);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+const hasTime = (d) => d.getUTCHours() || d.getUTCMinutes() || d.getUTCSeconds();
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+
+function formatNumber(v, spec) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return v == null ? '' : String(v);
+  if (!spec) {
+    // Sem formato conhecido: não arredonda (até 6 casas), só usa vírgula decimal.
+    return new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 6 }).format(v);
+  }
+  const x = (v * (spec.percent ? 100 : 1)) / (spec.scale || 1);
+  const s = new Intl.NumberFormat(LOCALE, {
+    minimumFractionDigits: spec.min,
+    maximumFractionDigits: Math.max(spec.min, spec.max),
+    useGrouping: spec.thousands,
+  }).format(Math.abs(x));
+  const isZero = /^[0,.]*$/.test(s.replace(/\./g, ''));
+  return (x < 0 && !isZero ? '-' : '') + spec.prefix + s + spec.suffix;
+}
+
+function formatDate(v, spec) {
+  const d = toDate(v);
+  if (!d) return v == null ? '' : String(v);
+  const pattern = spec && spec.pattern ? spec.pattern : (hasTime(d) ? DATE_PATTERN + ' HH:mm' : DATE_PATTERN);
+  const Y = d.getUTCFullYear(); const M = d.getUTCMonth(); const D = d.getUTCDate();
+  const h = d.getUTCHours(); const m = d.getUTCMinutes(); const s = d.getUTCSeconds();
+  const map = {
+    yyyy: String(Y), yy: pad(Y % 100), MMMM: MONTHS[M], MMM: MONTHS[M].slice(0, 3), MM: pad(M + 1), M: String(M + 1),
+    dddd: WEEKDAYS[d.getUTCDay()], ddd: WEEKDAYS[d.getUTCDay()].slice(0, 3), dd: pad(D), d: String(D),
+    HH: pad(h), H: String(h), hh: pad(h % 12 || 12), h: String(h % 12 || 12), mm: pad(m), m: String(m), ss: pad(s), s: String(s),
+    tt: h < 12 ? 'AM' : 'PM',
+  };
+  return pattern.replace(/'([^']*)'|"([^"]*)"|\\(.)|yyyy|yy|MMMM|MMM|MM|M|dddd|ddd|dd|d|HH|H|hh|h|mm|m|ss|s|tt/g,
+    (tok, q1, q2, esc) => (q1 != null ? q1 : q2 != null ? q2 : esc != null ? esc : map[tok]));
+}
+
+/** Data -> número serial do Excel. */
+const excelSerial = (d) => d.getTime() / 86400000 + 25569;
+
+// ---------- formato do Excel ----------
+
+const quote = (s) => (s ? s.split('%').map((p) => (p ? `"${p.replace(/"/g, '')}"` : '')).join('%') : '');
+
+function excelNumFmt(spec) {
+  if (!spec) return null;
+  if (spec.kind === 'date') {
+    const p = spec.pattern || '';
+    if (/^[My\s/.\-']+$/.test(p) && /M/.test(p) && /y/.test(p)) {
+      return p.replace(/'/g, '').replace(/MMMM/g, 'mmmm').replace(/MMM/g, 'mmm').replace(/MM/g, 'mm').replace(/M/g, 'm');
+    }
+    return /[Hhms]/.test(p) && /[dy]/.test(p) ? DATE_XL + ' hh:mm' : (/^[Hhms:\s]+$/.test(p) && p ? 'hh:mm' : DATE_XL);
+  }
+  let core = spec.thousands ? '#,##0' : '0';
+  if (spec.max > 0) core += '.' + '0'.repeat(spec.min) + '#'.repeat(Math.max(0, spec.max - spec.min));
+  if (spec.scale > 1) core += ','.repeat(Math.round(Math.log10(spec.scale) / 3));
+  const pre = spec.xPrefix != null ? spec.xPrefix : quote(spec.prefix);
+  const suf = spec.xSuffix != null ? spec.xSuffix : quote(spec.suffix);
+  return pre + core + suf;
+}
+
+/** true se o código de formato do Excel tem um % que multiplica por 100 (fora de aspas). */
+function excelIsPercent(code) {
+  return typeof code === 'string' && code.replace(/"[^"]*"/g, '').replace(/\\./g, '').includes('%');
+}
+
+// ---------- texto da tela (pt-BR) -> valores ----------
+
+const BR_NUM_RX = /^(-)?\s*(R\$\s?)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+))?\s?(%)?$/;
+const BR_DATE_RX = /^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/;
+
+/**
+ * Tenta converter uma coluna de textos ("1.481", "90,28%", "28/11/2026") em números/datas.
+ * Só converte se TODOS os valores não vazios couberem no mesmo padrão. Retorna null se não der.
+ */
+function parseDisplayColumn(values) {
+  const vals = values.filter((v) => v != null && v !== '');
+  if (!vals.length || vals.some((v) => typeof v !== 'string')) return null;
+  if (vals.every((v) => BR_DATE_RX.test(v.trim()))) {
+    let time = false;
+    const out = values.map((v) => {
+      if (v == null || v === '') return null;
+      const m = BR_DATE_RX.exec(v.trim());
+      if (m[4] != null) time = true;
+      return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)));
+    });
+    return { values: out, spec: { kind: 'date', pattern: time ? 'dd/MM/yyyy HH:mm' : 'dd/MM/yyyy' } };
+  }
+  const parsed = vals.map((v) => BR_NUM_RX.exec(v.trim()));
+  if (parsed.some((m) => !m)) return null;
+  // Códigos com zero à esquerda ("007") continuam texto.
+  if (parsed.some((m) => m[3].length > 1 && m[3][0] === '0' && !m[3].includes('.'))) return null;
+  // Números muito longos (ex.: nº de processo só com dígitos) perderiam dígitos no Excel.
+  if (parsed.some((m) => m[3].replace(/\./g, '').length > 15)) return null;
+  const pct = parsed.every((m) => m[5]);
+  if (!pct && parsed.some((m) => m[5])) return null;
+  const cur = parsed.some((m) => m[2]);
+  const decs = Math.max(0, ...parsed.map((m) => (m[4] || '').length));
+  const thousands = parsed.some((m) => m[3].includes('.'));
+  const out = values.map((v) => {
+    if (v == null || v === '') return null;
+    const m = BR_NUM_RX.exec(v.trim());
+    let n = Number(m[3].replace(/\./g, '') + (m[4] ? '.' + m[4] : ''));
+    if (m[1]) n = -n;
+    return pct ? Number((n / 100).toPrecision(15)) : n; // evita 2,8408999999 em vez de 2,8409
+  });
+  return {
+    values: out,
+    spec: num({ min: decs, max: decs, thousands: thousands || cur, percent: pct, prefix: cur ? 'R$ ' : '', suffix: pct ? '%' : '' }),
+  };
+}
+
+// ---------- preparar tabela para exportar ----------
+
+/** Tipos que o usuário pode escolher para uma coluna (ficam salvos por nome de campo). */
+const COLUMN_TYPES = [
+  ['auto', 'Automático'],
+  ['number', 'Número'],
+  ['integer', 'Número inteiro'],
+  ['percent', 'Porcentagem (1,02 = 102%)'],
+  ['percent100', 'Porcentagem (102 = 102%)'],
+  ['currency', 'Dinheiro (R$)'],
+  ['date', 'Data'],
+  ['text', 'Texto (sem mexer)'],
+];
+
+const DOT_NUM_RX = /^-?(0|[1-9]\d*)(\.\d+)?$/;      // "1.02", "102", "0.5" (padrão do Power BI)
+const DOT_NUM_ANY_RX = /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/;
+
+/** Chave usada para lembrar o tipo escolhido de uma coluna. */
+const columnKey = (c) => (typeof c === 'string' ? c : (c.field || c.name));
+
+/**
+ * Converte um valor em número. Texto do Power BI usa ponto decimal ("1.02");
+ * texto lido da tela usa o padrão brasileiro ("1.234,56", "102%").
+ * keepPct: "102%" vira 102 (em vez de 1,02).
+ */
+function toNumber(v, source, keepPct = false) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  if (!t) return null;
+  if (source !== 'tela' && DOT_NUM_ANY_RX.test(t)) return Number(t);
+  const m = BR_NUM_RX.exec(t);
+  if (m) {
+    let n = Number(m[3].replace(/\./g, '') + (m[4] ? '.' + m[4] : ''));
+    if (m[1]) n = -n;
+    return m[5] && !keepPct ? Number((n / 100).toPrecision(15)) : n;
+  }
+  if (DOT_NUM_ANY_RX.test(t)) return Number(t);
+  return null;
+}
+
+function toDateLoose(v) {
+  const d = toDate(v);
+  if (d) return d;
+  if (typeof v === 'string') {
+    const m = BR_DATE_RX.exec(v.trim());
+    if (m) return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)));
+  }
+  return null;
+}
+
+const isPctName = (name) => /%|percent|porcent/i.test(name || '');
+
+/**
+ * Resolve o formato de cada coluna e converte as células conforme o modo:
+ *   'numbers' -> números e datas de verdade (Date), com código de formato do Excel por coluna
+ *   'text'    -> tudo vira texto igual ao relatório (com vírgula decimal)
+ * entry: { title, source, columns: [{ name, kind, type, field, aggregation, format }], rows }
+ * formats:   { "Entidade.Campo": "0.00%" } vindos do conceptualschema
+ * overrides: { chaveDaColuna: 'percent' | 'number' | ... } escolhidos pelo usuário
+ */
+function prepareTable(entry, { mode = 'numbers', formats = {}, overrides = {}, excel = false } = {}) {
+  const source = entry.source || 'rede';
+  const cols = entry.columns.map((c) => (typeof c === 'string' ? { name: c } : c));
+  const rows = entry.rows.map((r) => r.slice());
+
+  const outCols = cols.map((c, ci) => {
+    const key = columnKey(c);
+    const chosen = overrides[key] && overrides[key] !== 'auto' ? overrides[key] : null;
+    let spec = null;
+    let isDate = false;
+    let forceText = false;
+    let detected = 'text';
+
+    if (chosen) {
+      // ----- tipo escolhido pelo usuário -----
+      if (chosen === 'text') {
+        forceText = true;
+      } else if (chosen === 'date') {
+        isDate = true;
+        for (const r of rows) { const d = toDateLoose(r[ci]); if (d) r[ci] = d; }
+        spec = { kind: 'date', pattern: null };
+      } else {
+        for (const r of rows) {
+          let n = toNumber(r[ci], source, chosen === 'percent100');
+          // "102 = 102%": guarda 1,02 para o Excel tratar como porcentagem de verdade (dá para calcular).
+          if (n != null && chosen === 'percent100') n = Number((n / 100).toPrecision(15));
+          if (n != null) r[ci] = n;
+        }
+        const nums = rows.map((r) => r[ci]).filter((v) => typeof v === 'number');
+        const decs = Math.min(6, Math.max(0, ...nums.map((v) => ((String(v).split('.')[1] || '').length))));
+        // 'number' fica no formato Geral do Excel: casas exatas, sem vírgula sobrando em inteiros.
+        if (chosen === 'number') spec = num({ min: 0, max: Math.max(decs, 0), thousands: true, general: true });
+        if (chosen === 'integer') spec = num({ thousands: true });
+        if (chosen === 'percent') spec = num({ min: 2, max: 2, percent: true, suffix: '%', xSuffix: '%' });
+        if (chosen === 'percent100') spec = num({ min: 2, max: 2, percent: true, suffix: '%', xSuffix: '%' });
+        if (chosen === 'currency') spec = num({ min: 2, max: 2, thousands: true, ...(LOCALE.startsWith('pt') ? { prefix: 'R$ ', xPrefix: '"R$ "' } : {}) });
+      }
+      detected = chosen;
+    } else {
+      // ----- automático -----
+      if (c.format) spec = parseFormat(c.format);
+      else if (c.aggregation && /^count/i.test(c.aggregation)) spec = num({ thousands: true });
+      else if (c.field && formats[c.field]) spec = parseFormat(formats[c.field]);
+
+      const nonNull = rows.map((r) => r[ci]).filter((v) => v != null && v !== '');
+      isDate = c.type === 'date' || (spec && spec.kind === 'date') || (nonNull.length > 0 && nonNull.every(isIsoDate));
+
+      if (!isDate) {
+        if (source === 'tela') {
+          // Texto lido da tela ("1.481", "90,28%", "28/11/2026"): no modo números vira valor de verdade;
+          // no modo texto fica exatamente como estava na tela.
+          if (mode === 'numbers') {
+            const p = parseDisplayColumn(rows.map((r) => r[ci]));
+            if (p) {
+              rows.forEach((r, i) => { r[ci] = p.values[i]; });
+              spec = p.spec;
+              isDate = spec.kind === 'date';
+            }
+          }
+        } else {
+          // Power BI / API mandam decimais como texto com ponto ("1.02"). Converte a coluna inteira
+          // se TODOS os valores forem números (assim códigos como "007" e nº de processo continuam texto).
+          const strs = nonNull.filter((v) => typeof v === 'string');
+          const allNum = strs.length > 0 && strs.every((v) => (c.kind === 'measure' ? DOT_NUM_ANY_RX : DOT_NUM_RX).test(v) && v.length < 16);
+          if (allNum) for (const r of rows) if (typeof r[ci] === 'string' && r[ci] !== '') r[ci] = Number(r[ci]);
+        }
+      }
+      // Sem formato conhecido: coluna com "%" no nome e valores pequenos -> porcentagem (fração).
+      if (!spec && !isDate && isPctName(c.name)) {
+        const nums = rows.map((r) => r[ci]).filter((v) => typeof v === 'number');
+        if (nums.length && nums.every((v) => Math.abs(v) <= 10)) spec = num({ min: 2, max: 2, percent: true, suffix: '%' });
+      }
+      if (isDate && (!spec || spec.kind !== 'date')) spec = { kind: 'date', pattern: null };
+
+      const vals = rows.map((r) => r[ci]).filter((v) => v != null && v !== '');
+      if (isDate) detected = 'date';
+      else if (vals.length && vals.every((v) => typeof v === 'number')) {
+        if (spec && spec.kind === 'number' && spec.percent) detected = 'percent';
+        else if (spec && spec.kind === 'number' && /%/.test(spec.suffix)) detected = 'percent100';
+        else if (spec && spec.kind === 'number' && /R\$/.test(spec.prefix)) detected = 'currency';
+        else detected = vals.every(Number.isInteger) ? 'integer' : 'number';
+      }
+    }
+
+    const numSpec = spec && spec.kind === 'number' ? spec : null;
+    for (const r of rows) {
+      const v = r[ci];
+      if (v == null || v === '') { r[ci] = null; continue; }
+      if (mode === 'text' || forceText) {
+        if (isDate) r[ci] = formatDate(v, spec);
+        else if (typeof v === 'number') r[ci] = forceText ? String(v).replace('.', ',') : formatNumber(v, numSpec);
+        else r[ci] = String(v);
+      } else if (isDate) {
+        r[ci] = toDate(v) || v;
+      }
+    }
+    let numFmt = null;
+    if (mode === 'numbers' && !forceText) {
+      if (isDate) {
+        const anyTime = rows.some((r) => r[ci] instanceof Date && hasTime(r[ci]));
+        numFmt = spec && spec.pattern ? excelNumFmt(spec) : (anyTime ? DATE_XL + ' hh:mm' : DATE_XL);
+      } else if (numSpec && !numSpec.general) numFmt = excelNumFmt(numSpec);
+    } else if (mode === 'text' && excel && !forceText) {
+      // "Texto idêntico" no Excel: aparece igual ao relatório ("284,09%"), mas guarda o número
+      // de verdade para dar para calcular. Só converte se a coluna inteira for número/data.
+      const p = parseDisplayColumn(rows.map((r) => r[ci]));
+      if (p) {
+        rows.forEach((r, i) => { r[ci] = p.values[i]; });
+        isDate = p.spec.kind === 'date';
+        numFmt = excelNumFmt(p.spec);
+      }
+    }
+    return { name: c.name, key, numFmt, isDate, type: detected, chosen: !!chosen };
+  });
+  return { title: entry.title, columns: outCols, rows };
+}
+
+return {setLocale,getLocale,decimalCommaLocale,parseFormat,isIsoDate,toDate,formatNumber,formatDate,excelSerial,excelNumFmt,excelIsPercent,parseDisplayColumn,COLUMN_TYPES,columnKey,prepareTable};})();
+const {toCSV,toTSV,toJSON,toHTML,sheetNames,XLSX_MAX_ROWS,toXLSX,parseCSV,coerce}=(()=>{
+
+
+
+
+// Uma "tabela" aqui é { title, columns, rows }.
+//   columns: string[] ou [{ name, numFmt }] (numFmt = código de formato do Excel)
+//   células: number | string | boolean | Date | null
+
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const colName = (c) => (typeof c === 'string' ? c : c.name);
+const BAD_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
+const xmlEsc = (s) => String(s).replace(BAD_XML, '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const htmlEsc = xmlEsc;
+
+/** Número com vírgula decimal, sem separador de milhar e sem notação científica. */
+function numText(v, decimalComma) {
+  let s = Math.abs(v) < 1e21 ? String(v) : v.toLocaleString('en-US', { useGrouping: false });
+  if (/e/i.test(s)) s = v.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 });
+  return decimalComma ? s.replace('.', ',') : s;
+}
+
+function plainText(v, decimalComma) {
+  if (v == null) return '';
+  if (v instanceof Date) return formatDate(v);
+  if (isNum(v)) return numText(v, decimalComma);
+  return String(v);
+}
+
+// ---------- CSV / TSV ----------
+function toCSV(table, { sep = ';', decimalComma = sep !== ',', bom = true } = {}) {
+  const cell = (v) => {
+    let s = plainText(v, decimalComma);
+    if (s.includes(sep) || /["\r\n]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+  const lines = [table.columns.map((c) => cell(colName(c))).join(sep), ...table.rows.map((r) => r.map(cell).join(sep))];
+  return (bom ? '﻿' : '') + lines.join('\r\n');
+}
+
+/**
+ * TSV para colar direto no Excel/Sheets (vírgula decimal por padrão, para Excel em português).
+ * Colunas de porcentagem saem como "90,2834%": o Excel reconhece como número em %.
+ */
+function toTSV(table, { decimalComma = true } = {}) {
+  const pct = table.columns.map((c) => typeof c !== 'string' && excelIsPercent(c.numFmt));
+  const cell = (v, i) => {
+    const s = pct[i] && isNum(v) ? numText(Math.round(v * 1e10) / 1e8, decimalComma) + '%' : plainText(v, decimalComma);
+    return s.replace(/[\t\r\n]+/g, ' ');
+  };
+  return [table.columns.map((c) => colName(c).replace(/[\t\r\n]+/g, ' ')).join('\t'), ...table.rows.map((r) => r.map(cell).join('\t'))].join('\n');
+}
+
+// ---------- JSON ----------
+const jsonValue = (v) => {
+  if (v instanceof Date) {
+    const iso = v.toISOString();
+    return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso;
+  }
+  return v ?? null;
+};
+
+function toJSON(tables) {
+  const list = Array.isArray(tables) ? tables : [tables];
+  const out = list.map((t) => {
+    const names = t.columns.map(colName);
+    return {
+      title: t.title,
+      columns: names,
+      rows: t.rows.map((r) => Object.fromEntries(names.map((c, i) => [c, jsonValue(r[i])]))),
+    };
+  });
+  return JSON.stringify(Array.isArray(tables) ? out : out[0], null, 2);
+}
+
+// ---------- HTML ----------
+function toHTML(tables) {
+  const list = Array.isArray(tables) ? tables : [tables];
+  const body = list.map((t) => `
+<h2>${htmlEsc(t.title || 'Tabela')}</h2>
+<p class="meta">${t.rows.length} linhas × ${t.columns.length} colunas</p>
+<table><thead><tr>${t.columns.map((c) => `<th>${htmlEsc(colName(c))}</th>`).join('')}</tr></thead>
+<tbody>${t.rows.map((r) => `<tr>${t.columns.map((_, i) => {
+    const v = r[i];
+    return `<td${isNum(v) ? ' class="n"' : ''}>${htmlEsc(plainText(v, true))}</td>`;
+  }).join('')}</tr>`).join('\n')}</tbody></table>`).join('\n');
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Dados exportados</title>
+<style>body{font:14px system-ui,sans-serif;margin:24px;color:#1b1b1b}table{border-collapse:collapse;margin-bottom:32px}
+th,td{border:1px solid #ccc;padding:4px 8px;text-align:left}th{background:#f2f2f2;position:sticky;top:0}
+td.n{text-align:right;font-variant-numeric:tabular-nums}.meta{color:#666}
+@media print{th{position:static}}</style></head><body>${body}</body></html>`;
+}
+
+// ---------- XLSX ----------
+const colLetter = (i) => {
+  let s = '';
+  for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
+  return s;
+};
+
+function sheetNames(titles) {
+  const used = new Set();
+  return titles.map((t, i) => {
+    let base = String(t || tr('tableN', 'Tabela {1}', i + 1)).replace(/[\[\]:*?/\\]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 31) || tr('tableN', 'Tabela {1}', i + 1);
+    let name = base;
+    for (let n = 2; used.has(name.toLowerCase()); n++) {
+      const suf = ` (${n})`;
+      name = base.slice(0, 31 - suf.length) + suf;
+    }
+    used.add(name.toLowerCase());
+    return name;
+  });
+}
+
+const DEFAULT_DATE_FMT = 'dd/mm/yyyy';
+
+/** Registro de estilos: 0 = normal, 1 = cabeçalho, 2+ = um por código de formato. */
+function makeStyles(tables) {
+  const codes = [];
+  const index = new Map();
+  const styleFor = (code) => {
+    if (!code) return 0;
+    if (!index.has(code)) { index.set(code, 2 + codes.length); codes.push(code); }
+    return index.get(code);
+  };
+  for (const t of tables) {
+    t._styles = t.columns.map((c) => {
+      const code = typeof c === 'string' ? null : c.numFmt;
+      return { num: styleFor(code), date: styleFor(code || DEFAULT_DATE_FMT) };
+    });
+  }
+  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    + (codes.length ? `<numFmts count="${codes.length}">${codes.map((c, i) => `<numFmt numFmtId="${164 + i}" formatCode="${xmlEsc(c)}"/>`).join('')}</numFmts>` : '')
+    + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
+    + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+    + '<fill><patternFill patternType="solid"><fgColor rgb="FFE8EEF7"/><bgColor indexed="64"/></patternFill></fill></fills>'
+    + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+    + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+    + `<cellXfs count="${2 + codes.length}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`
+    + '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>'
+    + codes.map((_, i) => `<xf numFmtId="${164 + i}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`).join('')
+    + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+  return xml;
+}
+
+function sheetXml(table) {
+  const names = table.columns.map(colName);
+  const nCols = Math.max(names.length, 1);
+  const lastCol = colLetter(nCols - 1);
+  const lastRow = table.rows.length + 1;
+  const widths = names.map((c, i) => {
+    let w = String(c).length;
+    for (let r = 0; r < Math.min(table.rows.length, 200); r++) {
+      const v = table.rows[r][i];
+      if (v != null) w = Math.max(w, v instanceof Date ? 10 : String(v).length);
+    }
+    return Math.min(Math.max(w + 2, 8), 60);
+  });
+  const st = table._styles || [];
+  const out = [];
+  out.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">');
+  out.push(`<dimension ref="A1:${lastCol}${lastRow}"/>`);
+  out.push('<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>');
+  if (widths.length) out.push(`<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>`);
+  out.push('<sheetData>');
+  out.push(`<row r="1">${names.map((c, i) => `<c r="${colLetter(i)}1" t="inlineStr" s="1"><is><t>${xmlEsc(c)}</t></is></c>`).join('')}</row>`);
+  for (let r = 0; r < table.rows.length; r++) {
+    const row = table.rows[r];
+    const rn = r + 2;
+    let cells = '';
+    for (let i = 0; i < names.length; i++) {
+      const v = row[i];
+      if (v == null || v === '') continue;
+      const ref = colLetter(i) + rn;
+      if (v instanceof Date) {
+        const s = st[i] ? st[i].date : 0;
+        cells += `<c r="${ref}"${s ? ` s="${s}"` : ''}><v>${excelSerial(v)}</v></c>`;
+      } else if (isNum(v)) {
+        const s = st[i] ? st[i].num : 0;
+        cells += `<c r="${ref}"${s ? ` s="${s}"` : ''}><v>${v}</v></c>`;
+      } else if (typeof v === 'boolean') cells += `<c r="${ref}" t="b"><v>${v ? 1 : 0}</v></c>`;
+      else cells += `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`;
+    }
+    out.push(`<row r="${rn}">${cells}</row>`);
+  }
+  out.push('</sheetData>');
+  if (names.length) out.push(`<autoFilter ref="A1:${lastCol}${lastRow}"/>`);
+  out.push('</worksheet>');
+  return out.join('');
+}
+
+const XLSX_MAX_ROWS = 1048575;
+
+/** tables: [{ title, columns, rows }] -> Uint8Array (.xlsx). Uma aba por tabela. */
+function toXLSX(tables) {
+  const list = (Array.isArray(tables) ? tables : [tables]).map((t) => ({ ...t, rows: t.rows.slice(0, XLSX_MAX_ROWS) }));
+  const names = sheetNames(list.map((t) => t.title));
+  const styles = makeStyles(list);
+  const files = [
+    {
+      name: '[Content_Types].xml',
+      data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        + '<Default Extension="xml" ContentType="application/xml"/>'
+        + '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        + list.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')
+        + '</Types>',
+    },
+    {
+      name: '_rels/.rels',
+      data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        + '</Relationships>',
+    },
+    {
+      name: 'xl/workbook.xml',
+      data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+        + names.map((n, i) => `<sheet name="${xmlEsc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')
+        + '</sheets>'
+        + `<definedNames>${list.map((t, i) => t.columns.length ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${xmlEsc(names[i].replace(/'/g, "''"))}'!$A$1:$${colLetter(t.columns.length - 1)}$${t.rows.length + 1}</definedName>` : '').join('')}</definedNames>`
+        + '</workbook>',
+    },
+    {
+      name: 'xl/_rels/workbook.xml.rels',
+      data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        + list.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')
+        + `<Relationship Id="rId${list.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>`
+        + '</Relationships>',
+    },
+    { name: 'xl/styles.xml', data: styles },
+    ...list.map((t, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(t) })),
+  ];
+  return zip(files);
+}
+
+// ---------- CSV parser (para o resultado do exportData do SDK) ----------
+function parseCSV(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let q = false;
+  const s = text.replace(/^﻿/, '');
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) {
+      if (ch === '"') {
+        if (s[i + 1] === '"') { field += '"'; i++; } else q = false;
+      } else field += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && s[i + 1] === '\n') i++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else field += ch;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+/** Converte texto numérico simples ("1234.5") em número; mantém o resto. */
+function coerce(v) {
+  if (typeof v !== 'string') return v;
+  const t = v.trim();
+  // Sem zeros à esquerda (preserva códigos como "007") e sem perder precisão.
+  if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(t) && t.length < 16) return Number(t);
+  return v;
+}
+
+return {toCSV,toTSV,toJSON,toHTML,sheetNames,XLSX_MAX_ROWS,toXLSX,parseCSV,coerce};})();
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -56,16 +848,24 @@ function say(text, detail = '', error = false) {
   $('detail').textContent = detail;
 }
 
-async function decode(payload) {
+function binary(payload) {
   const z = payload[0];
   const b64 = payload.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(b64);
   const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
-  let bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  const out = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);
+  return out;
+}
+async function decode(payload){
+  const z=payload[0];
+  let bytes=binary(payload);
   if (z === '1') {
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
     bytes = new Uint8Array(await new Response(stream).arrayBuffer());
   }
   const o = JSON.parse(new TextDecoder().decode(bytes));
+  if(!Array.isArray(o.c)||!Array.isArray(o.r))throw Error('Conteúdo inválido');
   if (o.l) setLocale(o.l);
   return { title: o.t || 'Tabela', source: 'rede', columns: o.c, rows: o.r };
 }
@@ -118,16 +918,19 @@ function save(k) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 }
 
+let sent=false;
 function ready() {
+  if(sent)return;
+  sent=true;
   $('paste').hidden = true;
   $('btns').hidden = false;
   say('Download solicitado.', 'Se não baixar, use os botões abaixo.');
-  save(kind);
+  try { save(kind); } catch { sent=false; say('Falha ao gerar o arquivo.', 'Tente outro formato.',true);return; }
   if (ticket || /^#(d=|clip$)/.test(location.hash)) {
     setTimeout(() => {
       window.close();
       say('Download solicitado.', 'Se já baixou, pode fechar esta aba. Caso contrário, tente de novo abaixo.');
-    }, 2500);
+    }, 400);
   }
   // Tira os dados do endereço, para não ficarem no histórico do navegador.
   history.replaceState(null, '', location.pathname + location.search);
@@ -142,7 +945,10 @@ function askPaste() {
 $('paste').addEventListener('paste', async (ev) => {
   ev.preventDefault();
   try {
-    entry = await fromText(ev.clipboardData.getData('text'));
+    if(sent)return;
+    const pasted=await fromText(ev.clipboardData.getData('text'));
+    if(sent)return;
+    entry=pasted;
     if (entry) ready(); else say('Não reconheci esses dados.', 'Volte ao painel, clique em Baixar de novo e cole aqui.', true);
   } catch { say('Não consegui ler esses dados.', 'Volte ao painel e clique em Baixar de novo.', true); }
 });
@@ -160,9 +966,15 @@ $('bCsv').addEventListener('click', () => entry && save('csv'));
     return;
   }
   try {
-    const text = await navigator.clipboard.readText();
-    if (ticket || text.startsWith('TABBY1:')) entry = await fromText(text);
+    const text = await pendingCopy;
+    if(sent)return;
+    if (ticket || text.startsWith('TABBY1:')) {
+      const result=await fromText(text);
+      if(sent)return;
+      entry=result;
+    }
   } catch { /* permite colar manualmente */ }
+  if(sent)return;
   if (!entry) return askPaste();
   try { ready(); } catch { say('Não consegui gerar o arquivo.', 'Tente novamente.', true); }
 })();
