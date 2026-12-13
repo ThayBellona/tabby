@@ -7,9 +7,42 @@
 <title>Tabby – Baixar tabela</title>
 <link rel="icon" href="data:,">
 <script>
+const copyState = {reason:'', permission:null};
 const pendingCopy=(async()=>{
- if(!/^#(?:c=\d+-\d+|clip)$/.test(location.hash))return '';
- try{return await navigator.clipboard.readText()}catch{return ''}
+ const match=/^#(?:c=(\d+-\d+)|clip)$/.exec(location.hash);
+ if(!match)return '';
+ if(!navigator.clipboard?.readText){copyState.reason='unsupported';return ''}
+ const prefix=match[1]?'TABBY2:'+match[1]+':':'TABBY1:';
+ const focused=()=>!document.hidden && (!document.hasFocus || document.hasFocus());
+ const waitFocus=()=>new Promise(resolve=>{
+   const check=()=>{
+     if(!focused())return;
+     window.removeEventListener('focus',check);
+     document.removeEventListener('visibilitychange',check);
+     clearInterval(timer);
+     resolve();
+   };
+   const timer=setInterval(check,100);
+   window.addEventListener('focus',check);
+   document.addEventListener('visibilitychange',check);
+   check();
+ });
+ for(const delay of [0,60,150,300,500]){
+   if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
+   if(!focused())await waitFocus();
+   try{
+     const text=await navigator.clipboard.readText();
+     if(text.startsWith(prefix))return text;
+     copyState.reason='mismatch';
+   }catch(e){
+     if(!focused())continue;
+     try{copyState.permission=await navigator.permissions.query({name:'clipboard-read'})}catch{}
+     if(copyState.permission?.state==='denied'){copyState.reason='denied';break}
+     if(e.name==='NotAllowedError'&&copyState.permission?.state!=='granted'){copyState.reason='blocked';break}
+     copyState.reason='busy';
+   }
+ }
+ return '';
 })();
 </script>
 <style>
@@ -937,8 +970,18 @@ function ready() {
 }
 
 function askPaste() {
-  say('Quase lá: aperte Ctrl+V aqui.', 'Os dados da tabela já foram copiados pelo botão do painel.');
-  $('paste').hidden = false;
+  if(sent)return;
+  if(['denied','blocked','unsupported'].includes(copyState.reason)){
+    say('Leitura automática indisponível.', 'No Chrome ou Edge, abra as configurações deste site e permita Área de transferência. Se preferir, cole com Ctrl+V.');
+    if(copyState.permission)copyState.permission.onchange=()=>{
+      if(!sent && copyState.permission.state==='granted')location.reload();
+    };
+  }else if(copyState.reason==='mismatch'){
+    say('A cópia não corresponde a este download.', 'Volte ao painel e clique em baixar novamente. Nenhum outro conteúdo foi usado.');
+  }else{
+    say('Não foi possível ler a tabela automaticamente.', 'Você pode colar a tabela com Ctrl+V.');
+  }
+  $('paste').hidden=false;
   $('paste').focus();
 }
 
@@ -957,6 +1000,7 @@ $('bCsv').addEventListener('click', () => entry && save('csv'));
 
 (async () => {
   const hash = new URLSearchParams(location.hash.slice(1));
+  if(ticket && !document.hasFocus?.())say('Aguardando a aba ficar ativa…');
   try {
     if (hash.get('d')) { entry = await decode(hash.get('d')); return ready(); }
   } catch { /* tenta a área de transferência */ }
