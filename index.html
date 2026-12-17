@@ -57,7 +57,7 @@
   <header class="top">
     <img src="img/icon-128.png" alt="">
     <b>Tabby</b>
-    <nav><a href="#recursos">Recursos</a><a href="#como">Como usar</a><a href="#apoie">Apoie</a><a href="privacidade.html">Privacidade</a></nav>
+    <nav><a href="#recursos">Recursos</a><a href="#como">Como usar</a><a href="#apoie">Apoie</a><a href="privacidade.html">Privacidade</a><a href="https://chromewebstore.google.com/detail/kopngbmbombajldpncdagbbmfnmffdog?utm_source=item-share-cb" target="_blank" rel="noopener">Instalar</a></nav>
   </header>
 
   <div class="hero">
@@ -65,7 +65,7 @@
       <h1>Tabelas do Power BI no Excel, <span>em um clique</span></h1>
       <p class="tag">suas tabelas, sem drama</p>
       <p>Extensão gratuita para Chrome, Edge e Opera que baixa tabelas, matrizes e cartões do Power BI e de outros sites em Excel, CSV ou JSON, com vírgula, % e R$ certinhos.</p>
-      <a id="storeLink" class="cta soon" href="#">Em breve na Chrome Web Store</a>
+      <a id="storeLink" class="cta" href="https://chromewebstore.google.com/detail/kopngbmbombajldpncdagbbmfnmffdog?utm_source=item-share-cb" target="_blank" rel="noopener">Instalar grátis no Chrome</a>
       <p class="note">Grátis · sem cadastro · nenhum dado sai do seu computador</p>
     </div>
     <img class="shot" src="img/screenshot-1.png" alt="O painel do Tabby ao lado de um relatório com as tabelas prontas para baixar">
@@ -115,17 +115,11 @@
   </section>
 
   <footer>
-    <p><a href="privacidade.html">Política de privacidade</a> · Contato: <a href="mailto:thaybellona@gmail.com">thaybellona@gmail.com</a></p>
+    <p><a href="https://chromewebstore.google.com/detail/kopngbmbombajldpncdagbbmfnmffdog?utm_source=item-share-cb" target="_blank" rel="noopener">Tabby na Chrome Web Store</a> · <a href="privacidade.html">Política de privacidade</a> · Contato: <a href="mailto:thaybellona@gmail.com">thaybellona@gmail.com</a></p>
     <p>Power BI é marca registrada da Microsoft Corporation. O Tabby é independente e não é afiliado à Microsoft.</p>
   </footer>
 </div>
 <script>
-  // Quando a extensão for aprovada, cole aqui o link da Chrome Web Store.
-  const STORE_URL = 'https://chromewebstore.google.com/detail/kopngbmbombajldpncdagbbmfnmffdog';
-  if (STORE_URL) {
-    const a = document.getElementById('storeLink');
-    a.href = STORE_URL; a.textContent = 'Instalar grátis no Chrome'; a.classList.remove('soon');
-  }
   const PIX = '00020126650014br.gov.bcb.pix013611c9ecd8-6b6c-4900-9116-3e60bebbdffa0203Pix5204000053039865802BR5922THAY_GUIMARAES_BELLONA6010RIO_BRANCO62290525Ax046dz0SWStWp2FgColaOp1n6304A232';
   document.getElementById('copyPix').addEventListener('click', async (e) => {
     try { await navigator.clipboard.writeText(PIX); e.target.textContent = 'Copiado!'; setTimeout(() => { e.target.textContent = 'Copiar Pix copia e cola'; }, 2500); } catch {}
